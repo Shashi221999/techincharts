@@ -1,0 +1,28 @@
+name: Update stock data
+on:
+  schedule:
+    - cron: "30 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "How many stocks to update"
+        default: "300"
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch data
+        env:
+          LIMIT: ${{ github.event.inputs.limit || '300' }}
+        run: python3 fetch_data.py
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "Update data" && git push)
