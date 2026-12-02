@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tech in Charts - NSE & BSE Stock Analysis</title>
+<meta name="description" content="Search NSE and BSE stocks with automatic support and resistance charts, quarterly financials, AI summary and filings.">
+<style>
+:root{--bg:#0f1420;--card:#171e2e;--line:#26304a;--text:#e8ecf5;--mute:#8b96b0;--green:#22c55e;--red:#ef4444;--blue:#4f8cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.45}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:10}
+.logo{font-weight:700;font-size:18px;white-space:nowrap}.logo span{color:var(--blue)}
+.search{position:relative;width:min(300px,62vw)}
+.search input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:15px;outline:none}
+.search input:focus{border-color:var(--blue)}
+#results{position:absolute;right:0;left:0;top:44px;background:var(--card);border:1px solid var(--line);border-radius:10px;max-height:320px;overflow:auto;display:none}
+#results div{padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+#results div:last-child{border-bottom:0}#results div:hover{background:#202a40}
+#results small{color:var(--mute)}
+main{max-width:980px;margin:0 auto;padding:16px}
+.notice{background:#2a2412;border:1px solid #5a4a14;color:#f1d98a;padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.card h2{margin:0 0 10px;font-size:16px}
+.title{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px}
+.title h1{margin:0;font-size:22px}.price{font-size:22px;font-weight:700}
+.up{color:var(--green)}.down{color:var(--red)}
+.tag{display:inline-block;background:#202a40;border-radius:6px;padding:2px 8px;font-size:12px;color:var(--mute);margin-right:6px}
+#chartwrap{position:relative}
+canvas{width:100%;height:380px;display:block;touch-action:pan-y}
+#readout{font-size:12px;color:var(--mute);min-height:18px;margin-top:6px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mute);font-weight:600;font-size:12px}
+.scroll{overflow-x:auto}
+.ph{color:var(--mute);font-size:14px}
+ul.f{list-style:none;padding:0;margin:0}ul.f li{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;display:flex;justify-content:space-between;gap:10px}
+ul.f li:last-child{border-bottom:0}ul.f span{color:var(--mute);white-space:nowrap;font-size:12px}
+footer{text-align:center;color:var(--mute);font-size:12px;padding:20px 16px 40px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Tech in <span>Charts</span></div>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search NSE / BSE company" autocomplete="off">
+    <div id="results"></div>
+  </div>
+</header>
+
+<main>
+  <div class="notice" id="notice">Loading...</div>
+
+  <div class="card">
+    <div class="title">
+      <div><h1 id="name">-</h1><div><span class="tag" id="sym"></span><span class="tag" id="exch"></span></div></div>
+      <div style="text-align:right"><div class="price" id="price"></div><div id="chg"></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Technical chart with support &amp; resistance</h2>
+    <div id="chartwrap"><canvas id="chart"></canvas></div>
+    <div id="readout">Tap or hover on the chart for candle details.</div>
+    <div class="legend">
+      <span><i style="background:var(--red)"></i>Resistance (2-5 touches)</span>
+      <span><i style="background:var(--green)"></i>Support (2-5 touches)</span>
+      <span>● touch points</span>
+    </div>
+    <div class="ph" id="lineinfo" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Quarterly financials <span class="tag">sample</span></h2>
+    <div class="scroll"><table id="fin"></table></div>
+  </div>
+
+  <div class="card">
+    <h2>AI summary from latest earnings call <span class="tag">coming in phase 2</span></h2>
+    <div class="ph"><b>Growth drivers:</b> will be summarised from the latest transcript.<br><b>Future guidance:</b> will be summarised from the latest transcript.<br><br>This needs a small server with an AI API key, so it is not active in this version.</div>
+  </div>
+
+  <div class="card">
+    <h2>Daily filings <span class="tag">sample</span></h2>
+    <ul class="f" id="filings"></ul>
+  </div>
+</main>
+<footer>Tech in Charts &middot; Sample data only &middot; Not investment advice</footer>
+
+<script>
+// ---------- Stock list (starter set; any other symbol can still be typed) ----------
+var STOCKS=[
+["RELIANCE","Reliance Industries"],["TCS","Tata Consultancy Services"],["HDFCBANK","HDFC Bank"],["INFY","Infosys"],
+["ICICIBANK","ICICI Bank"],["HINDUNILVR","Hindustan Unilever"],["ITC","ITC Ltd"],["SBIN","State Bank of India"],
+["BHARTIARTL","Bharti Airtel"],["KOTAKBANK","Kotak Mahindra Bank"],["LT","Larsen & Toubro"],["AXISBANK","Axis Bank"],
+["ASIANPAINT","Asian Paints"],["MARUTI","Maruti Suzuki"],["SUNPHARMA","Sun Pharmaceutical"],["TITAN","Titan Company"],
+["BAJFINANCE","Bajaj Finance"],["WIPRO","Wipro"],["HCLTECH","HCL Technologies"],["ULTRACEMCO","UltraTech Cement"],
+["NTPC","NTPC Ltd"],["POWERGRID","Power Grid Corp"],["ONGC","Oil & Natural Gas Corp"],["TATAMOTORS","Tata Motors"],
+["TATASTEEL","Tata Steel"],["JSWSTEEL","JSW Steel"],["ADANIENT","Adani Enterprises"],["ADANIPORTS","Adani Ports"],
+["COALINDIA","Coal India"],["M&M","Mahindra & Mahindra"],["NESTLEIND","Nestle India"],["TECHM","Tech Mahindra"],
+["DRREDDY","Dr Reddy's Laboratories"],["CIPLA","Cipla"],["EICHERMOT","Eicher Motors"],["HEROMOTOCO","Hero MotoCorp"],
+["BAJAJ-AUTO","Bajaj Auto"],["GRASIM","Grasim Industries"],["HINDALCO","Hindalco Industries"],["INDUSINDBK","IndusInd Bank"],
+["ZOMATO","Zomato"],["DMART","Avenue Supermarts"],["IRCTC","IRCTC"],["VEDL","Vedanta"],["PNB","Punjab National Bank"],
+["BANKBARODA","Bank of Baroda"],["YESBANK","Yes Bank"],["IDEA","Vodafone Idea"],["SUZLON","Suzlon Energy"],["PAYTM","One 97 Communications"]
+];
+var state={sym:"RELIANCE",name:"Reliance Industries",exch:"NSE"};
+
+// ---------- Seeded random so each symbol gets a stable sample chart ----------
+function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function genCandles(sym,n){
+  var r=rng(hash(sym)),p=100+r()*2400,out=[],trend=0,drift=0;
+  for(var i=0;i<n;i++){
+    if(i%25===0){drift=(r()-0.5)*0.006}
+    var o=p,ch=(r()-0.5)*0.03+drift,c=o*(1+ch);
+    var h=Math.max(o,c)*(1+r()*0.012),l=Math.min(o,c)*(1-r()*0.012);
+    out.push({o:o,h:h,l:l,c:c});p=c;
+  }
+  return out;
+}
+
+// ---------- Pivot detection ----------
+function pivots(c,w,key,isHigh){
+  var res=[];
+  for(var i=w;i<c.length-w;i++){
+    var ok=true;
+    for(var k=1;k<=w;k++){
+      if(isHigh){if(c[i][key]<=c[i-k][key]||c[i][key]<c[i+k][key]){ok=false;break}}
+      else{if(c[i][key]>=c[i-k][key]||c[i][key]>c[i+k][key]){ok=false;break}}
+    }
+    if(ok)res.push({i:i,v:c[i][key]});
+  }
+  return res;
+}
+
+// ---------- Support / resistance trendline: each line joins 2 to 5 touch points ----------
+function bestLine(c,piv,isRes){
+  var avg=c.reduce(function(s,x){return s+x.c},0)/c.length,tol=avg*0.01,best=null;
+  for(var a=0;a<piv.length;a++){
+    for(var b=a+1;b<piv.length;b++){
+      var A=piv[a],B=piv[b];
+      if(B.i-A.i<10)continue;
+      var slope=(B.v-A.v)/(B.i-A.i);
+      var y=function(x){return A.v+slope*(x-A.i)};
+      var bad=false;
+      for(var k=A.i;k<c.length;k++){
+        if(isRes&&c[k].h>y(k)+tol*1.2){bad=true;break}
+        if(!isRes&&c[k].l<y(k)-tol*1.2){bad=true;break}
+      }
+      if(bad)continue;
+      var touches=piv.filter(function(p){return p.i>=A.i&&Math.abs(p.v-y(p.i))<=tol});
+      if(touches.length<2||touches.length>5)continue;
+      var score=touches.length*10+(touches[touches.length-1].i/c.length)*12-Math.abs(slope/avg)*2000;
+      if(!best||score>best.score)best={score:score,y:y,pts:touches,A:A,slope:slope};
+    }
+  }
+  return best;
+}
+
+// ---------- Chart drawing ----------
+var cv=document.getElementById("chart"),ctx=cv.getContext("2d"),G={};
+function draw(){
+  var dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  var c=G.c,n=c.length,padR=58,padT=10,padB=22,padL=6;
+  var lo=Math.min.apply(null,c.map(function(x){return x.l})),hi=Math.max.apply(null,c.map(function(x){return x.h}));
+  [G.res,G.sup].forEach(function(L){if(L){[L.y(L.A.i),L.y(n-1)].forEach(function(v){lo=Math.min(lo,v);hi=Math.max(hi,v)})}});
+  var span=hi-lo;lo-=span*0.04;hi+=span*0.04;
+  var cw=(W-padL-padR)/n;
+  G.X=function(i){return padL+cw*(i+0.5)};G.Y=function(v){return padT+(hi-v)/(hi-lo)*(H-padT-padB)};G.cw=cw;G.padL=padL;
+  ctx.clearRect(0,0,W,H);ctx.font="11px system-ui";ctx.textAlign="left";
+  for(var g=0;g<=5;g++){
+    var v=lo+(hi-lo)*g/5,yy=G.Y(v);
+    ctx.strokeStyle="#222c44";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(padL,yy);ctx.lineTo(W-padR,yy);ctx.stroke();
+    ctx.fillStyle="#8b96b0";ctx.fillText(v.toFixed(1),W-padR+4,yy+4);
+  }
+  c.forEach(function(x,i){
+    var up=x.c>=x.o,col=up?"#22c55e":"#ef4444",px=G.X(i);
+    ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(px,G.Y(x.h));ctx.lineTo(px,G.Y(x.l));ctx.stroke();
+    var top=G.Y(Math.max(x.o,x.c)),bh=Math.max(1,Math.abs(G.Y(x.o)-G.Y(x.c)));
+    ctx.fillRect(px-Math.max(1,cw*0.35),top,Math.max(2,cw*0.7),bh);
+  });
+  function drawLine(L,col,label){
+    if(!L)return;
+    ctx.strokeStyle=col;ctx.lineWidth=2;ctx.setLineDash([6,4]);
+    ctx.beginPath();ctx.moveTo(G.X(L.A.i),G.Y(L.y(L.A.i)));ctx.lineTo(G.X(n-1),G.Y(L.y(n-1)));ctx.stroke();ctx.setLineDash([]);
+    L.pts.forEach(function(p){ctx.fillStyle="#0f1420";ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(G.X(p.i),G.Y(p.v),5,0,6.283);ctx.fill();ctx.stroke()});
+    ctx.fillStyle=col;ctx.fillText(label+" "+L.y(n-1).toFixed(1),W-padR+4,G.Y(L.y(n-1))-6);
+  }
+  drawLine(G.res,"#ef4444","R");drawLine(G.sup,"#22c55e","S");
+  if(G.hover!=null){
+    var i=G.hover,px=G.X(i);ctx.strokeStyle="#4f8cff";ctx.lineWidth=1;ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.moveTo(px,padT);ctx.lineTo(px,H-padB);ctx.stroke();ctx.setLineDash([]);
+  }
+}
+function hoverAt(ev){
+  var rect=cv.getBoundingClientRect(),x=(ev.touches?ev.touches[0].clientX:ev.clientX)-rect.left;
+  var i=Math.max(0,Math.min(G.c.length-1,Math.floor((x-G.padL)/G.cw)));G.hover=i;
+  var k=G.c[i];document.getElementById("readout").textContent=(G.d?G.d[i]:"Day "+(i+1))+"  O "+k.o.toFixed(1)+"  H "+k.h.toFixed(1)+"  L "+k.l.toFixed(1)+"  C "+k.c.toFixed(1);
+  draw();
+}
+cv.addEventListener("mousemove",hoverAt);cv.addEventListener("touchstart",hoverAt,{passive:true});cv.addEventListener("touchmove",hoverAt,{passive:true});
+cv.addEventListener("mouseleave",function(){G.hover=null;draw()});
+window.addEventListener("resize",function(){if(G.c)draw()});
+
+// ---------- Page content ----------
+function fmt(n){return n.toLocaleString("en-IN",{maximumFractionDigits:0})}
+function load(sym,name,exch){
+  var fn=sym.replace(/[^A-Za-z0-9_-]/g,"_");
+  fetch("data/prices/"+fn+".json").then(function(r){return r.ok?r.json():null}).catch(function(){return null})
+    .then(function(d){show(sym,name,exch,d)});
+}
+function show(sym,name,exch,d){
+  state={sym:sym,name:name,exch:exch};
+  var real=!!(d&&d.c&&d.c.length>=30);
+  var nt=document.getElementById("notice");
+  nt.innerHTML=real?"<b>Prices are real end-of-day NSE data</b> (last candle: "+d.d[d.d.length-1]+"). Financials and filings below are still <b>sample data</b>. Not investment advice."
+    :"<b>Sample data.</b> Real prices are not available for this symbol yet, so this chart is generated for layout testing only. Do not use it for trading decisions.";
+  document.getElementById("name").textContent=name;
+  document.getElementById("sym").textContent=sym;document.getElementById("exch").textContent=exch;
+  var c=real?d.c.map(function(x){return{o:x[0],h:x[1],l:x[2],c:x[3]}}):genCandles(sym,180);
+  G.c=c;G.d=real?d.d:null;G.hover=null;
+  var last=c[c.length-1],prev=c[c.length-2],d=last.c-prev.c,pc=d/prev.c*100;
+  document.getElementById("price").textContent="₹"+last.c.toFixed(2);
+  var chg=document.getElementById("chg");chg.className=d>=0?"up":"down";chg.textContent=(d>=0?"+":"")+d.toFixed(2)+" ("+pc.toFixed(2)+"%)";
+  G.res=bestLine(c,pivots(c,4,"h",true),true);G.sup=bestLine(c,pivots(c,4,"l",false),false);
+  var info=[];
+  info.push(G.res?"Resistance line joins "+G.res.pts.length+" touch points.":"No valid resistance line with 2-5 touches found in this period.");
+  info.push(G.sup?"Support line joins "+G.sup.pts.length+" touch points.":"No valid support line with 2-5 touches found in this period.");
+  document.getElementById("lineinfo").textContent=info.join(" ");
+  document.getElementById("readout").textContent="Tap or hover on the chart for candle details.";
+  draw();
+  // financials (sample)
+  var r=rng(hash(sym+"fin")),rev=2000+r()*60000,qs=["Q2 FY27","Q1 FY27","Q4 FY26","Q3 FY26","Q2 FY26"],rows=[];
+  var html="<tr><th>₹ Cr</th>"+qs.map(function(q){return"<th>"+q+"</th>"}).join("")+"</tr>";
+  var R=[],P=[],M=[],E=[];
+  for(var i=0;i<5;i++){var rv=rev*(1-i*0.025*(0.5+r()));var m=0.10+r()*0.18;R.push(rv);M.push(m*100);P.push(rv*m*0.62);E.push(rv*m*0.62/(50+r()*400)*10)}
+  html+="<tr><td>Revenue</td>"+R.map(function(v){return"<td>"+fmt(v)+"</td>"}).join("")+"</tr>";
+  html+="<tr><td>Net profit</td>"+P.map(function(v){return"<td>"+fmt(v)+"</td>"}).join("")+"</tr>";
+  html+="<tr><td>EBITDA margin</td>"+M.map(function(v){return"<td>"+v.toFixed(1)+"%</td>"}).join("")+"</tr>";
+  html+="<tr><td>EPS (₹)</td>"+E.map(function(v){return"<td>"+v.toFixed(1)+"</td>"}).join("")+"</tr>";
+  document.getElementById("fin").innerHTML=html;
+  // filings (sample)
+  var types=["Board meeting intimation","Analyst / investor call schedule","Outcome of board meeting","Shareholding pattern","Press release","Trading window closure","Updates on credit rating"];
+  var f="";for(var j=0;j<5;j++){f+="<li>"+types[Math.floor(r()*types.length)]+"<span>"+(1+j)+" Dec 2026 · sample</span></li>"}
+  document.getElementById("filings").innerHTML=f;
+  document.title=name+" ("+sym+") - Tech in Charts";
+}
+
+// ---------- Search ----------
+var q=document.getElementById("q"),res=document.getElementById("results"),cur=[];
+function render(){
+  var t=q.value.trim().toUpperCase();
+  if(!t){res.style.display="none";return}
+  cur=STOCKS.filter(function(s){return s[0].indexOf(t)>-1||s[1].toUpperCase().indexOf(t)>-1});
+  cur.sort(function(a,b){return (b[0].indexOf(t)===0)-(a[0].indexOf(t)===0)});
+  cur=cur.slice(0,8);
+  var h=cur.map(function(s,i){return'<div data-i="'+i+'"><b>'+s[0]+'</b> <small>'+s[1]+' · NSE/BSE</small></div>'}).join("");
+  if(!cur.length||!STOCKS.some(function(s){return s[0]===t}))h+='<div data-custom="1">Use <b>'+t.replace(/[<>&"]/g,"")+'</b> as symbol <small>(sample chart)</small></div>';
+  res.innerHTML=h;res.style.display="block";
+}
+q.addEventListener("input",render);
+q.addEventListener("keydown",function(e){if(e.key==="Enter"){var t=q.value.trim().toUpperCase();if(cur[0])pick(cur[0][0],cur[0][1]);else if(t)pick(t,t)}});
+res.addEventListener("mousedown",function(e){
+  var d=e.target.closest("div");if(!d)return;
+  if(d.dataset.custom){var t=q.value.trim().toUpperCase().replace(/[<>&"]/g,"");pick(t,t)}
+  else{var s=cur[+d.dataset.i];pick(s[0],s[1])}
+});
+function pick(sym,name){res.style.display="none";q.value="";q.blur();load(sym,name,"NSE / BSE");window.scrollTo(0,0)}
+document.addEventListener("click",function(e){if(!e.target.closest(".search"))res.style.display="none"});
+
+fetch("data/stocks.json").then(function(r){return r.ok?r.json():null}).then(function(a){if(a&&a.length>50)STOCKS=a}).catch(function(){});
+load("RELIANCE","Reliance Industries","NSE / BSE");
+</script>
+</body>
+</html>
